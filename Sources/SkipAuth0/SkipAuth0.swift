@@ -181,7 +181,7 @@ public final class Auth0SDK {
             case .success:
                 completion(.success(()))
             case .failure(let error):
-                completion(.failure(error))
+                completion(.failure(Auth0Error(error)))
             }
         }
         #endif
@@ -566,6 +566,58 @@ public final class Auth0SDK {
         #endif
     }
 
+    // MARK: Async
+
+    // A `Result<Void, Error>` cannot cross the Skip bridge: Kotlin's `Unit` does not convert to Swift's `Void`, so
+    // calling the completion variants of `logout`, `resetPassword` and `revokeToken` from natively compiled (Skip Fuse)
+    // Swift crashes on Android when they succeed. These variants keep the `Result` on the Kotlin side. Their continuations
+    // leave the type to inference: Kotlin infers `Unit`, while an explicit `Void` becomes `java.lang.Void`.
+
+    /// Clear the current session (logout). Returns once the logout page has closed.
+    ///
+    /// On the main actor, as it presents the logout page from `presenting`.
+    @MainActor
+    public func logout(federated: Bool = false, presenting: Any? = nil) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            logout(federated: federated, presenting: presenting) { result in
+                switch result {
+                case .success:
+                    continuation.resume(returning: ())
+                case .failure(let error):
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Send a password reset email. For security reasons, this does not fail if the email does not exist.
+    public func resetPassword(email: String, connection: String = "Username-Password-Authentication") async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            resetPassword(email: email, connection: connection) { result in
+                switch result {
+                case .success:
+                    continuation.resume(returning: ())
+                case .failure(let error):
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    /// Revoke a refresh token, so it can no longer obtain new access tokens.
+    public func revokeToken(refreshToken: String) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            revokeToken(refreshToken: refreshToken) { result in
+                switch result {
+                case .success:
+                    continuation.resume(returning: ())
+                case .failure(let error):
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     #if SKIP
     func presentingContext(presenting: Any?) -> Context? {
         if let activity = presenting as? Activity {
@@ -831,7 +883,11 @@ class Auth0LogoutCallback: Callback<JavaVoid?, AuthenticationException> {
     }
 
     override func onFailure(error: AuthenticationException) {
-        completion(.failure(Auth0Error.webAuthFailed(error.description)))
+        if error.isCanceled {
+            completion(.failure(Auth0Error.cancelled))
+        } else {
+            completion(.failure(Auth0Error.webAuthFailed(error.description)))
+        }
     }
 }
 
