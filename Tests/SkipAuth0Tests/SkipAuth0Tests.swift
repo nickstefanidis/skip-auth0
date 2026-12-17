@@ -4,7 +4,7 @@ import XCTest
 import OSLog
 import Foundation
 #if !SKIP
-import Auth0
+import struct Auth0.WebAuthError
 #endif
 @testable import SkipAuth0
 
